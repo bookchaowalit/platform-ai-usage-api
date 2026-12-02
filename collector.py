@@ -67,16 +67,18 @@ def window(
         return None
     percent = number(value.get("usedPercent" if codex else "used_percentage"), 100)
     reset = number(value.get("resetsAt" if codex else "resets_at"), 253402300799)
-    if percent is None or reset is None:
+    if percent is None:
         return None
     return {
         "id": identifier,
         "label": label,
         "used_percent": percent,
         "remaining_percent": round(100 - percent, 4),
-        "resets_at": datetime.fromtimestamp(reset, UTC)
-        .isoformat()
-        .replace("+00:00", "Z"),
+        "resets_at": (
+            datetime.fromtimestamp(reset, UTC).isoformat().replace("+00:00", "Z")
+            if reset is not None
+            else None
+        ),
         "window_minutes": duration,
     }
 
@@ -491,7 +493,7 @@ def render_status(
             until = (
                 f" · resets in {duration_text((reset - now).total_seconds())}"
                 if reset
-                else ""
+                else " · reset time unknown"
             )
             lines.append(
                 f"  {window_name(item.get('window_minutes')):<8} {bar} {remaining:>4.0f}% left{until}"

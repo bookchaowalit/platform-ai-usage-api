@@ -85,6 +85,33 @@ def test_unknown_duration_not_invented():
     assert result["plan"] is None
 
 
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_reports_observed_percentage_when_reset_is_unknown(provider):
+    if provider == "claude":
+        snapshot = collector.claude_snapshot(
+            {"rate_limits": {"seven_day": {"used_percentage": 100}}}
+        )
+    else:
+        snapshot = collector.codex_snapshot(
+            {
+                "rateLimits": {
+                    "secondary": {
+                        "usedPercent": 100,
+                        "resetsAt": None,
+                        "windowDurationMins": 10080,
+                    }
+                }
+            }
+        )
+    assert len(snapshot["windows"]) == 1
+    assert snapshot["windows"][0]["used_percent"] == 100
+    assert snapshot["windows"][0]["resets_at"] is None
+    status = collector.render_status(
+        {provider: snapshot}, collector.parse_iso(snapshot["collected_at"])
+    )
+    assert "0% left · reset time unknown" in status
+
+
 def test_atomic_metadata_is_private_and_symlinks_rejected(tmp_path):
     path = tmp_path / "state" / "codex.json"
     collector.atomic_json(path, {"provider": "codex"})
