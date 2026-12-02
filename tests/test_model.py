@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
@@ -14,6 +16,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from freshness import main as freshness_main  # noqa: E402
 from model import (  # noqa: E402 - imported after the repository root is put on sys.path
     MAX_SNAPSHOT_BYTES,
     SNAPSHOT_SCHEMA_VERSION,
@@ -83,6 +86,46 @@ class UsageModelTest(unittest.TestCase):
             self.assertIsNone(row["api_billed_cost_usd"])
         missing = UsageStore(self.path / "missing", environ={}).snapshot(now=NOW)
         self.assertEqual(missing["providers"][0]["status"], "not_connected")
+
+    def test_freshness_cli_reports_only_provider_status_and_time(self):
+        now = datetime.now(UTC)
+        fresh = utc_iso(now - timedelta(minutes=2))
+        old = utc_iso(now - timedelta(minutes=30))
+        claude = dict(snapshot(), collected_at=fresh)
+        codex = dict(snapshot("codex"), collected_at=old)
+        self.save(claude)
+        for raw, expected_status, expected_time, returncode in (
+            (None, "not_connected", None, 1),
+            (codex, "stale", old, 1),
+            (dict(codex, collected_at=fresh, windows=[]), "error", None, 1),
+            (dict(codex, collected_at=fresh), "ready", fresh, 0),
+        ):
+            with self.subTest(status=expected_status):
+                if raw:
+                    self.save(raw, "codex")
+                with (
+                    patch.object(
+                        sys, "argv", ["freshness.py", "--state-dir", str(self.path)]
+                    ),
+                    redirect_stdout(io.StringIO()) as output,
+                ):
+                    self.assertEqual(freshness_main(), returncode)
+                payload = json.loads(output.getvalue())
+                observed_at = datetime.fromisoformat(payload.pop("observed_at"))
+                self.assertLess(abs(observed_at - now), timedelta(seconds=30))
+                self.assertEqual(
+                    payload,
+                    {
+                        "schema_version": "solo-empire.ai-usage.freshness.v1",
+                        "providers": {
+                            "claude": {"status": "ready", "collected_at": fresh},
+                            "codex": {
+                                "status": expected_status,
+                                "collected_at": expected_time,
+                            },
+                        },
+                    },
+                )
 
     def test_fresh_provider_is_allowlisted_and_api_billing_is_unknown(self):
         raw = snapshot()

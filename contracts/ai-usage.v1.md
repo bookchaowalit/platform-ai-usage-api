@@ -26,6 +26,17 @@ static token และการอ่านไม่ใช้ JWT อนุญ�
 `auth=ready|development|disabled` การขาด provider snapshot ไม่ทำให้ service ปิด
 จึงต้องอ่าน `providers[].status` เพื่อตรวจการเชื่อมต่อและความสดของ provider
 
+## Local collector freshness report
+
+`python3 freshness.py [--state-dir PATH]` อ่าน snapshot จากเครื่องที่รัน collector
+โดยใช้โฟลเดอร์เดียวกับ projection และส่ง JSON หนึ่งรายการทาง stdout
+`schema_version` มีค่า `solo-empire.ai-usage.freshness.v1` และ `observed_at` เป็นเวลา UTC
+ของการตรวจครั้งนี้ `providers` มี keys `claude` และ `codex` แต่ละรายมี `status`
+ตามกติกาเดียวกับ API ได้แก่ `ready`, `stale`, `not_connected` และ `error`
+`collected_at` เป็นเวลา UTC ของ snapshot ที่ตรวจรูปแบบผ่าน และเป็น `null` สำหรับ
+`not_connected` และ `error` คำสั่งออกด้วยรหัส 0 เมื่อทั้งสองรายเป็น `ready`
+และรหัส 1 เมื่อส่งรายงานสำเร็จแต่มีอย่างน้อยหนึ่งรายที่ต้องตรวจ
+
 ## Response
 
 - `schema_version`: `solo-empire.ai-usage.v1`
