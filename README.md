@@ -58,6 +58,7 @@ Already have a status line? Pass `--passthrough-settings ~/.claude/settings.json
 
 Snapshots live in `~/.local/state/solo-empire/ai-usage/` (change it with `--state-dir` or `AI_USAGE_STATE_DIR`).
 A snapshot older than 15 minutes is marked **stale**. A window whose reset time has passed is never shown as available quota.
+If the provider supplies a usage percentage without a reset time, the table shows the observed percentage and `reset time unknown`.
 
 ## Optional: HTTP API for dashboards
 

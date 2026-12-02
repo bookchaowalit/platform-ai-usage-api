@@ -364,15 +364,13 @@ def project_provider(
                 for alert in result["alerts"]
                 if alert["kind"] != "use_before_reset"
             ]
-        kinds = {alert["kind"] for alert in result["alerts"]}
-        result["next_action"] = next(
-            (
-                kind
-                for kind in ("quota_reached", "quota_low", "use_before_reset")
-                if kind in kinds
-            ),
-            "monitor",
-        )
+            result["next_action"] = "quota_reached"
+        else:
+            kinds = {alert["kind"] for alert in result["alerts"]}
+            result["next_action"] = next(
+                (kind for kind in ("quota_low", "use_before_reset") if kind in kinds),
+                "monitor",
+            )
     else:
         result["next_action"] = (
             "refresh_usage" if result["status"] == "stale" else "check_source"
