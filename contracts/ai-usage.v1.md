@@ -26,6 +26,17 @@ static token และการอ่านไม่ใช้ JWT อนุญ�
 `auth=ready|development|disabled` การขาด provider snapshot ไม่ทำให้ service ปิด
 จึงต้องอ่าน `providers[].status` เพื่อตรวจการเชื่อมต่อและความสดของ provider
 
+## Local collector freshness report
+
+`python3 freshness.py [--state-dir PATH]` อ่าน snapshot จากเครื่องที่รัน collector
+โดยใช้โฟลเดอร์เดียวกับ projection และส่ง JSON หนึ่งรายการทาง stdout
+`schema_version` มีค่า `solo-empire.ai-usage.freshness.v1` และ `observed_at` เป็นเวลา UTC
+ของการตรวจครั้งนี้ `providers` มี keys `claude` และ `codex` แต่ละรายมี `status`
+ตามกติกาเดียวกับ API ได้แก่ `ready`, `stale`, `not_connected` และ `error`
+`collected_at` เป็นเวลา UTC ของ snapshot ที่ตรวจรูปแบบผ่าน และเป็น `null` สำหรับ
+`not_connected` และ `error` คำสั่งออกด้วยรหัส 0 เมื่อทั้งสองรายเป็น `ready`
+และรหัส 1 เมื่อส่งรายงานสำเร็จแต่มีอย่างน้อยหนึ่งรายที่ต้องตรวจ
+
 ## Response
 
 - `schema_version`: `solo-empire.ai-usage.v1`
@@ -74,6 +85,9 @@ snapshot ที่ collected time อยู่ในอนาคตเกิน 
 `window_minutes` เป็น positive integer ไม่เกิน 525600 หรือ `null`
 id ที่ซ้ำจะถูกตัดออกทุกแถว เพื่อไม่เลือกข้อมูลขัดแย้งเป็นค่าที่เชื่อถือได้
 window id ที่ไม่รู้จักถูกตัดออก การไม่ทราบ reset ไม่ถือเป็นหลักฐานว่ารอบหมดอายุ
+เมื่อ provider ส่งเปอร์เซ็นต์ที่ใช้ได้แต่ไม่มีเวลารีเซ็ต ให้คงเปอร์เซ็นต์ไว้และส่ง `resets_at: null`
+หาก snapshot สดและรอบที่ยังไม่หมดอายุรายงานว่าใช้ครบ 100% ให้ส่ง `next_action=quota_reached`
+และระงับ `use_before_reset` ของรอบอื่นใน provider เดียวกัน แม้ยังไม่ทราบเวลารีเซ็ตของรอบที่เต็ม
 
 ### Alert
 

@@ -15,6 +15,7 @@ from typing import Any
 
 SCHEMA_VERSION = "solo-empire.ai-usage.v1"
 SNAPSHOT_SCHEMA_VERSION = "solo-empire.ai-usage.snapshot.v1"
+FRESHNESS_SCHEMA_VERSION = "solo-empire.ai-usage.freshness.v1"
 MAX_SNAPSHOT_BYTES = 1024 * 1024
 STALE_SECONDS = 900
 FUTURE_TOLERANCE_SECONDS = 60
@@ -364,15 +365,13 @@ def project_provider(
                 for alert in result["alerts"]
                 if alert["kind"] != "use_before_reset"
             ]
-        kinds = {alert["kind"] for alert in result["alerts"]}
-        result["next_action"] = next(
-            (
-                kind
-                for kind in ("quota_reached", "quota_low", "use_before_reset")
-                if kind in kinds
-            ),
-            "monitor",
-        )
+            result["next_action"] = "quota_reached"
+        else:
+            kinds = {alert["kind"] for alert in result["alerts"]}
+            result["next_action"] = next(
+                (kind for kind in ("quota_low", "use_before_reset") if kind in kinds),
+                "monitor",
+            )
     else:
         result["next_action"] = (
             "refresh_usage" if result["status"] == "stale" else "check_source"
@@ -558,26 +557,47 @@ class UsageStore:
         )
         self.environ = os.environ if environ is None else environ
 
+    def _provider(
+        self, provider: str, now: datetime, fee: float | None = None
+    ) -> dict[str, Any]:
+        try:
+            raw = read_snapshot(self.state_dir, provider)
+            if raw is not None:
+                return project_provider(provider, raw, now, fee)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError, RecursionError):
+            return empty_provider(provider, fee, "error")
+        return empty_provider(provider, fee)
+
+    def freshness(self) -> dict[str, Any]:
+        now = datetime.now(UTC)
+        providers = {}
+        for provider in PROVIDERS:
+            row = self._provider(provider, now)
+            status = row["status"]
+            providers[provider] = {
+                "status": status,
+                "collected_at": row["collected_at"]
+                if status in {"ready", "stale"}
+                else None,
+            }
+        return {
+            "schema_version": FRESHNESS_SCHEMA_VERSION,
+            "observed_at": utc_iso(now),
+            "providers": providers,
+        }
+
     def snapshot(self, *, now: datetime | None = None) -> dict[str, Any]:
         now = now or datetime.now(UTC)
         try:
             settings = read_snapshot(self.state_dir, "settings") or {}
         except (OSError, ValueError, TypeError, RecursionError):
             settings = {}
-        providers = []
-        for provider in PROVIDERS:
-            fee = monthly_fee(self.environ, provider, settings)
-            try:
-                raw = read_snapshot(self.state_dir, provider)
-                providers.append(
-                    project_provider(provider, raw, now, fee)
-                    if raw is not None
-                    else empty_provider(provider, fee)
-                )
-            except FileNotFoundError:
-                providers.append(empty_provider(provider, fee))
-            except (OSError, ValueError, TypeError, RecursionError):
-                providers.append(empty_provider(provider, fee, "error"))
+        providers = [
+            self._provider(provider, now, monthly_fee(self.environ, provider, settings))
+            for provider in PROVIDERS
+        ]
         quota_rows = {row["id"]: row for row in providers}
         configured = settings.get("subscriptions")
         configured = configured if isinstance(configured, dict) else {}

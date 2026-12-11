@@ -23,6 +23,7 @@ from service_auth import AuthPolicy
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from collector import atomic_json, codex_snapshot  # noqa: E402
 from server import (  # noqa: E402 - imported after the repository root is put on sys.path
     AiUsageApi,
     AiUsageRequestHandler,
@@ -70,6 +71,39 @@ class AiUsageServerTest(unittest.TestCase):
         )
         partial = AiUsageApi(self.path, environment="development", auth_policy=policy)
         self.assertEqual(partial.handle("GET", "/api/v1/ai-usage").status, 503)
+
+    def test_reports_exhaustion_without_inventing_reset_or_suggesting_more_usage(self):
+        snapshot = codex_snapshot(
+            {
+                "rateLimits": {
+                    "primary": {
+                        "usedPercent": 20,
+                        "windowDurationMins": 300,
+                        "resetsAt": int(time.time()) + 3600,
+                    },
+                    "secondary": {
+                        "usedPercent": 100,
+                        "windowDurationMins": 10080,
+                        "resetsAt": None,
+                    },
+                }
+            }
+        )
+        atomic_json(self.path / "codex.json", snapshot)
+        response = self.api.handle("GET", "/api/v1/ai-usage")
+        self.assertEqual(response.status, 200)
+        codex = next(
+            row for row in response.payload["providers"] if row["id"] == "codex"
+        )
+        self.assertEqual(codex["status"], "ready")
+        weekly = next(
+            (window for window in codex["windows"] if window["id"] == "secondary"), None
+        )
+        self.assertIsNotNone(weekly)
+        self.assertEqual(weekly["remaining_percent"], 0)
+        self.assertIsNone(weekly["resets_at"])
+        self.assertEqual(codex["alerts"], [])
+        self.assertEqual(codex["next_action"], "quota_reached")
 
     def test_owner_jwt_audience_scope_and_claims(self):
         signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
